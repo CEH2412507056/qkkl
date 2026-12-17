@@ -1,80 +1,133 @@
-const crypto = require('crypto');
-const Block = require('./Block');
-
-// 区块链类：维护区块链表，负责出块、挖矿、哈希计算与链校验
+const Block = require("./Block");
+const crypto = require("crypto");
 class Blockchain {
-
-    constructor(difficulty = 3) {
-        this.difficulty = difficulty;      // 挖矿难度：哈希前导零个数
-        this.chain = [this.createGenesisBlock()];
+  //初始化一个新的区块链
+  constructor() {
+    this.blockchain = [Block.genesis];
+    this.difficulty = 3;
+  }
+  //获取区块链中的所有区块数组
+  get() {
+    return this.blockchain;
+  }
+  // 获取区块链中的最新区块（整条链的最末端）
+  get latestBlock() {
+    return this.blockchain[this.blockchain.length - 1];
+  }
+  // 验证哈希值是否满足要求的函数
+  isValidHashDifficulty(hash) {
+    for (var i = 0; i < hash.length; i++) {
+      if (hash[i] !== "0") {
+        break;
+      }
     }
-
-    // 创建创世区块
-    createGenesisBlock() {
-        return Block.genesis;
+    return i >= this.difficulty;
+  }
+  //为一个区块对象计算哈希值
+  calculateHashForBlock(block) {
+    const { index, previousHash, timestamp, data, nonce } = block;
+    return this.calculateHash(index, previousHash, timestamp, data, nonce);
+  }
+  // 通用的计算哈希值函数的方法
+  calculateHash(index, previousHash, timestamp, data, nonce) {
+    return crypto
+      .createHash("sha256")
+      .update(index + previousHash + timestamp + data + nonce)
+      .digest("hex");
+  }
+  // 挖矿方法--创建新的区块并添加到区块链中
+  mine(data) {
+    const newBlock = this.generateNextBlock(data);
+    try {
+      this.addBlock(newBlock);
+    } catch (error) {
+      console.log(error);
     }
-
-    // 获取最新区块
-    getLatestBlock() {
-        return this.chain[this.chain.length - 1];
+  }
+  // 生成下一个区块的方法---执行工作量证明
+  generateNextBlock(data) {
+    const nextIndex = this.latestBlock.index + 1;
+    const previousHash = this.latestBlock.hash;
+    let timestamp = new Date().getTime();
+    let nonce = 0;
+    let nextHash = this.calculateHash(
+      nextIndex,
+      previousHash,
+      timestamp,
+      data,
+      nonce,
+    );
+    while (!this.isValidHashDifficulty(nextHash)) {
+      nonce = nonce + 1;
+      timestamp = new Date().getTime();
+      nextHash = this.calculateHash(
+        nextIndex,
+        previousHash,
+        timestamp,
+        data,
+        nonce,
+      );
     }
-
-    // 计算区块哈希
-    calculateHash(index, previousHash, timestamp, data, nonce) {
-        const content = `${index}${previousHash}${timestamp}${JSON.stringify(data)}${nonce}`;
-        return crypto.createHash('sha256').update(content).digest('hex');
+    const newBlock = new Block(
+      nextIndex,
+      previousHash,
+      timestamp,
+      data,
+      nextHash,
+      nonce,
+    );
+    return newBlock;
+  }
+  //添加区块到区块链中
+  addBlock(newBlock) {
+    if (this.isVaildNextBlock(newBlock, this.latestBlock)) {
+      this.blockchain.push(newBlock);
+    } else {
+      throw "添加的区块无效";
     }
-
-    // 挖矿：不断递增 nonce，直到哈希满足难度要求
-    mineBlock(index, previousHash, data) {
-        let nonce = 0;
-        const timestamp = Date.now();
-        const prefix = '0'.repeat(this.difficulty);
-        let hash = this.calculateHash(index, previousHash, timestamp, data, nonce);
-
-        while (!hash.startsWith(prefix)) {
-            nonce += 1;
-            hash = this.calculateHash(index, previousHash, timestamp, data, nonce);
-        }
-
-        return new Block(index, previousHash, timestamp, data, hash, nonce);
+  }
+  //验证新区块是否是前一个区块的有效后继
+  isVaildNextBlock(nextBlock, previousBlock) {
+    const nextBlockHash = this.calculateHashForBlock(nextBlock);
+    if (previousBlock.index + 1 !== nextBlock.index) {
+      return false;
+    } else if (previousBlock.hash !== nextBlock.previousHash) {
+      return false;
+    } else if (nextBlockHash !== nextBlock.hash) {
+      return false;
+    } else if (!this.isValidHashDifficulty(nextBlockHash)) {
+      return false;
+    } else {
+      return true;
     }
-
-    // 把一笔业务数据打包上链
-    addBlock(data) {
-        const latest = this.getLatestBlock();
-        const newBlock = this.mineBlock(latest.index + 1, latest.hash, data);
-        this.chain.push(newBlock);
-        return newBlock;
+  }
+  // 验证整条区块链是否合法且有效
+  isValidChain(chain) {
+    if (JSON.stringify(chain[0]) !== JSON.stringify(Block.genesis)) {
+      return false;
     }
-
-    // 按索引取区块
-    getBlock(index) {
-        return this.chain.find(block => block.index === index) || null;
+    const tempChain = [chain[0]];
+    for (let i = 1; i < chain.length; i++) {
+      if (this.isVaildNextBlock(chain[i], tempChain[i - 1])) {
+        tempChain.push(chain[i]);
+      } else {
+        return false;
+      }
     }
-
-    // 校验整条链是否被篡改
-    verifyChain() {
-        for (let i = 1; i < this.chain.length; i++) {
-            const current = this.chain[i];
-            const previous = this.chain[i - 1];
-            const recomputed = this.calculateHash(
-                current.index,
-                current.previousHash,
-                current.timestamp,
-                current.data,
-                current.nonce
-            );
-
-            if (current.hash !== recomputed) {
-                return { valid: false, index: current.index, reason: '区块哈希不一致，数据可能被篡改' };
-            }
-            if (current.previousHash !== previous.hash) {
-                return { valid: false, index: current.index, reason: '前区块哈希断裂，链结构异常' };
-            }
-        }
-        return { valid: true, length: this.chain.length };
+    return true;
+  }
+  // 验证新链是否比当前链更长
+  isChainLonger(chain) {
+    return chain.length > this.blockchain.length;
+  }
+  // 替换区块链的方法
+  replaceChain(newChain) {
+    if (this.isValidChain(newChain) && this.isChainLonger(newChain)) {
+      this.blockchain = JSON.parse(JSON.stringify(newChain));
+    } else {
+      console.log("error++++++++++++++++++++++++++++++");
     }
+  }
 }
 
 module.exports = Blockchain;
