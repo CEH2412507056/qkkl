@@ -1,20 +1,17 @@
 <template>
-  <el-container class="app-container">
-    <Cebianlan />
-    <el-container>
-      <el-main>
-        <router-view />
-      </el-main>
-    </el-container>
-  </el-container>
+  <div class="app-container">
+    <BlockList />
+  </div>
 </template>
 
 <script setup>
-import Cebianlan from './components/luru/Cebianlan.vue'
+import BlockList from './components/BlockList.vue'
 </script>
 
 <style scoped>
 .app-container {
-  height: 100%;
+  min-height: 100vh;
+  background-color: #f8f9fa;
+  padding: 20px;
 }
 </style>
